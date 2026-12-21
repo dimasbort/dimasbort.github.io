@@ -102,6 +102,7 @@ function openModal(rescheduleContext = null) {
   bookingVerificationId = null;
   bookingVerificationPayload = null;
   bookingSuccessContext = null;
+  bookingRequiresEmailConfirmation = false;
   stepHistory.length = 0;
   document.getElementById("booking-modal").classList.add("active");
   document.querySelector(".booking-top-title").textContent = rescheduleContext ? "Перенос записи" : "Онлайн запись";
@@ -124,6 +125,7 @@ function closeModal() {
   bookingVerificationId = null;
   bookingVerificationPayload = null;
   bookingSuccessContext = null;
+  bookingRequiresEmailConfirmation = false;
   bookingTurnstileToken = null;
 }
 
@@ -501,6 +503,7 @@ let bookingTurnstileLoadPromise = null;
 let bookingVerificationId = null;
 let bookingVerificationPayload = null;
 let bookingSuccessContext = null;
+let bookingRequiresEmailConfirmation = false;
 
 // Шаг 4 — Данные клиента (переработанный)
 function showClientForm() {
@@ -632,6 +635,9 @@ function renderClientForm() {
       <div class="info-note">Код отправлен на номер +375${clientPhone}. Он действует 5 минут.</div>
       <label class="booking-field-label" for="booking-verification-code">Код из SMS</label>
       <input id="booking-verification-code" class="booking-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр">
+      ${bookingRequiresEmailConfirmation ? `<div class="info-note">Также подтвердите email: ${bookingVerificationPayload?.client_email || ""}</div>
+      <label class="booking-field-label" for="booking-email-verification-code">Код из письма</label>
+      <input id="booking-email-verification-code" class="booking-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр">` : ""}
       <div id="form-error" class="form-error" style="display:none"></div>
       <button class="booking-btn" type="button" onclick="confirmBookingCode()">Подтвердить и записаться</button>
       <div class="booking-turnstile-wrap">
@@ -861,6 +867,7 @@ async function beginBookingVerification(payload, successContext) {
     bookingVerificationId = result.verification_id;
     bookingVerificationPayload = payload;
     bookingSuccessContext = successContext;
+    bookingRequiresEmailConfirmation = Boolean(result.requires_email_confirmation);
     clientFormMode = "verification-code";
     renderClientForm();
   } catch (error) {
@@ -878,9 +885,15 @@ async function beginBookingVerification(payload, successContext) {
 
 async function confirmBookingCode() {
   const code = document.getElementById("booking-verification-code")?.value.trim() || "";
+  const emailCode = document.getElementById("booking-email-verification-code")?.value.trim() || "";
   const errEl = document.getElementById("form-error");
   if (!/^\d{6}$/.test(code)) {
     errEl.textContent = "Введите шестизначный код из SMS.";
+    errEl.style.display = "block";
+    return;
+  }
+  if (bookingRequiresEmailConfirmation && !/^\d{6}$/.test(emailCode)) {
+    errEl.textContent = "Введите шестизначный код из письма.";
     errEl.style.display = "block";
     return;
   }
@@ -893,7 +906,7 @@ async function confirmBookingCode() {
     const verifyResponse = await fetch(`${API_URL}/appointments/verification/confirm`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ verification_id: bookingVerificationId, code }),
+      body: JSON.stringify({ verification_id: bookingVerificationId, code, email_code: emailCode }),
     });
     const verification = await verifyResponse.json();
     if (!verifyResponse.ok || !verification.verified) throw new Error(verification.error || "Не удалось проверить код");

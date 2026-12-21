@@ -99,6 +99,7 @@ function showPage(name) {
   if (name === "specialists") loadSpecialistsList();
   if (name === "services") loadServicesList();
   if (name === "clients") loadClients();
+  if (name === "blacklist") loadBlacklist();
   if (name === "balance") loadBalance();
 }
 
@@ -853,11 +854,63 @@ async function loadClients() {
             <div class="client-name">${escapeHtml(name)}</div>
             <div class="client-phone">${escapeHtml(client.phone)}</div>
             ${client.email ? `<div class="client-email">${escapeHtml(client.email)}</div>` : ""}
+            ${client.email ? `<div class="client-email-status">${client.email_verified ? "Email подтверждён" : "Email не подтверждён"}</div>` : ""}
+            ${client.is_blacklisted ? `<div class="client-ban-status">В чёрном списке</div>` : ""}
           </div>
+          ${client.is_blacklisted ? "" : `<button class="a-btn small danger client-ban-button" onclick="banClient(${Number(client.id)})">В бан</button>`}
         </div>`;
     }).join("");
   } catch (err) {
     listEl.innerHTML = `<div class="empty-state">Не удалось загрузить клиентов</div>`;
+  }
+}
+
+async function banClient(id) {
+  if (!confirm("Заблокировать номер телефона и email этого клиента? Он не сможет входить, записываться, отменять или переносить записи.")) return;
+  try {
+    await api("POST", `/admin/clients/${id}/blacklist`, {});
+    await loadClients();
+  } catch (err) {
+    alert(err.message || "Не удалось добавить клиента в чёрный список");
+  }
+}
+
+async function loadBlacklist() {
+  const list = document.getElementById("blacklist-list");
+  const count = document.getElementById("blacklist-count");
+  if (!list) return;
+  list.innerHTML = `<div class="empty-state compact">Загружаем чёрный список...</div>`;
+  try {
+    const rows = await api("GET", "/admin/clients/blacklist");
+    count.textContent = `${rows.length} клиентов`;
+    if (!rows.length) {
+      list.innerHTML = `<div class="empty-state">Чёрный список пуст</div>`;
+      return;
+    }
+    list.innerHTML = rows.map(client => `
+      <div class="client-card blacklist-card">
+        <div class="client-avatar">${escapeHtml((client.name || "?").trim().charAt(0).toUpperCase())}</div>
+        <div class="client-info">
+          <div class="client-name">${escapeHtml(client.name || "Без имени")}</div>
+          <div class="client-phone">${escapeHtml(client.phone)}</div>
+          ${client.email ? `<div class="client-email">${escapeHtml(client.email)}</div>` : ""}
+          ${client.blacklisted_at ? `<div class="client-email-status">Добавлен: ${escapeHtml(new Date(client.blacklisted_at).toLocaleString("ru-RU"))}</div>` : ""}
+          ${client.blacklist_reason ? `<div class="client-ban-status">Причина: ${escapeHtml(client.blacklist_reason)}</div>` : ""}
+        </div>
+        <button class="a-btn small secondary client-ban-button" onclick="unbanClient(${Number(client.id)})">Разблокировать</button>
+      </div>`).join("");
+  } catch (err) {
+    list.innerHTML = `<div class="empty-state">Не удалось загрузить чёрный список</div>`;
+  }
+}
+
+async function unbanClient(id) {
+  if (!confirm("Убрать клиента из чёрного списка?")) return;
+  try {
+    await api("DELETE", `/admin/clients/${id}/blacklist`);
+    await loadBlacklist();
+  } catch (err) {
+    alert(err.message || "Не удалось разблокировать клиента");
   }
 }
 

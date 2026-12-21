@@ -811,6 +811,7 @@ body {
 
 .client-info {
   min-width: 0;
+  flex: 1;
 }
 
 .client-name {
@@ -830,6 +831,33 @@ body {
   font-size: 13px;
   margin-top: 3px;
   overflow-wrap: anywhere;
+}
+
+.client-email-status {
+  color: #929292;
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+.client-ban-status {
+  color: #df8377;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.client-ban-button {
+  flex-shrink: 0;
+  align-self: center;
+}
+
+@media (max-width: 640px) {
+  .client-card {
+    flex-wrap: wrap;
+  }
+
+  .client-ban-button {
+    width: 100%;
+  }
 }
 
 .balance-panel,

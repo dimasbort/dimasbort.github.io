@@ -145,6 +145,11 @@
       font-weight: 700;
       margin-bottom: 10px;
     }
+    .profile-hint {
+      color: #aaa;
+      font-size: 13px;
+      margin: -4px 0 10px;
+    }
     .appointment-item {
       background: #222;
       border-radius: 12px;
@@ -367,9 +372,15 @@
           <div class="profile-section">
             <div class="profile-section-title">Email</div>
             <input id="profile-email" class="booking-input" type="email" autocomplete="email" placeholder="Ваш email">
+            <div id="profile-email-verified" class="profile-hint"></div>
             <div id="profile-email-message" class="form-success" style="display: none;"></div>
             <div id="profile-email-error" class="form-error" style="display: none;"></div>
             <button class="booking-btn small" onclick="updateProfileEmail()">Сохранить email</button>
+            <div id="profile-email-code-panel" style="display:none; margin-top:12px">
+              <label class="profile-section-title" for="profile-email-code">Код из письма</label>
+              <input id="profile-email-code" class="booking-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр">
+              <button class="booking-btn small" onclick="confirmProfileEmail()">Подтвердить email</button>
+            </div>
           </div>
           <div class="profile-section">
             <div class="profile-section-title">Пароль</div>

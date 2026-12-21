@@ -44,6 +44,9 @@
         <a class="nav-item" data-page="clients" onclick="showPage('clients')">
           👥 Клиенты
         </a>
+        <a class="nav-item" data-page="blacklist" onclick="showPage('blacklist')">
+          ⛔ Чёрный список
+        </a>
         <a class="nav-item" data-page="specialists" onclick="showPage('specialists')">
           👤 Специалисты
         </a>
@@ -103,6 +106,17 @@
         </div>
 
         <div id="clients-list" class="clients-list"></div>
+      </div>
+
+      <div id="page-blacklist" class="page">
+        <div class="page-header">
+          <div>
+            <h1>Чёрный список</h1>
+            <div id="blacklist-count" class="page-subtitle"></div>
+          </div>
+          <button class="a-btn small secondary" onclick="loadBlacklist()">Обновить</button>
+        </div>
+        <div id="blacklist-list" class="clients-list"></div>
       </div>
 
       <div id="page-balance" class="page">

@@ -12,6 +12,7 @@ let clientToken = localStorage.getItem('client_token');
 let clientProfile = null;
 let resetPhone = null;
 let verifiedResetCode = null;
+let pendingProfileEmail = null;
 
 function isLocalHost(hostname) {
   return ["localhost", "127.0.0.1", ""].includes(hostname)
@@ -151,6 +152,9 @@ async function loadProfile() {
     clientProfile = data;
     document.getElementById('profile-name').value = data.name || '';
     document.getElementById('profile-email').value = data.email || '';
+    document.getElementById('profile-email-verified').textContent = data.email
+      ? (data.email_verified ? 'Email подтверждён' : 'Email ожидает подтверждения')
+      : 'Email не указан';
   } catch (err) {
     console.error('Profile error:', err);
   }
@@ -174,8 +178,8 @@ async function updateProfileEmail() {
   errEl.style.display = 'none';
 
   try {
-    const { res, data } = await authedFetch('/client/profile', {
-      method: 'PUT',
+    const { res, data } = await authedFetch('/client/profile/email/request', {
+      method: 'POST',
       body: JSON.stringify({ email }),
     });
     if (!res.ok || data.error) {
@@ -183,8 +187,47 @@ async function updateProfileEmail() {
       errEl.style.display = 'block';
       return;
     }
+    if (data.already_verified) {
+      clientProfile.email = data.email;
+      clientProfile.email_verified = true;
+      document.getElementById('profile-email-verified').textContent = 'Email подтверждён';
+      msgEl.textContent = 'Этот email уже подтверждён';
+      msgEl.style.display = 'block';
+      return;
+    }
+    pendingProfileEmail = data.email;
+    document.getElementById('profile-email-code-panel').style.display = 'block';
+    msgEl.textContent = `Код отправлен на ${data.email}. Он действует ${data.expires_in_minutes || 5} минут.`;
+    msgEl.style.display = 'block';
+  } catch (err) {
+    errEl.textContent = err.message || 'Ошибка сети';
+    errEl.style.display = 'block';
+  }
+}
+
+async function confirmProfileEmail() {
+  const code = document.getElementById('profile-email-code').value.trim();
+  const msgEl = document.getElementById('profile-email-message');
+  const errEl = document.getElementById('profile-email-error');
+  msgEl.style.display = 'none';
+  errEl.style.display = 'none';
+  try {
+    const { res, data } = await authedFetch('/client/profile/email/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+    if (!res.ok || data.error) {
+      errEl.textContent = data.error || 'Не удалось подтвердить email';
+      errEl.style.display = 'block';
+      return;
+    }
     clientProfile = data.client;
-    msgEl.textContent = 'Email сохранён';
+    pendingProfileEmail = null;
+    document.getElementById('profile-email').value = data.client.email || '';
+    document.getElementById('profile-email-code').value = '';
+    document.getElementById('profile-email-code-panel').style.display = 'none';
+    document.getElementById('profile-email-verified').textContent = 'Email подтверждён';
+    msgEl.textContent = 'Email подтверждён и сохранён';
     msgEl.style.display = 'block';
   } catch (err) {
     errEl.textContent = err.message || 'Ошибка сети';
