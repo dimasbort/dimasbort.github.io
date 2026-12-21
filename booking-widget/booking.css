@@ -119,6 +119,36 @@
   background: #f3c46d;
 }
 
+.booking-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.booking-turnstile-wrap {
+  margin: 18px 0 8px;
+  padding: 14px;
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: #1a1a1a;
+}
+
+.booking-turnstile-caption {
+  margin-bottom: 12px;
+  color: #c8c8c8;
+  font-size: 13px;
+}
+
+.booking-turnstile-wrap .booking-btn {
+  margin-top: 12px;
+}
+
+.booking-field-label {
+  display: block;
+  margin: 16px 0 8px;
+  color: #ddd;
+  font-size: 14px;
+}
+
 /* --- Поля ввода --- */
 
 .booking-input {

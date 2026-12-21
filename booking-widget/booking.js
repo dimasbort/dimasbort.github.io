@@ -99,6 +99,9 @@ function getRescheduleContextFromHash() {
 function openModal(rescheduleContext = null) {
   bookingData = {};
   availableDays = [];
+  bookingVerificationId = null;
+  bookingVerificationPayload = null;
+  bookingSuccessContext = null;
   stepHistory.length = 0;
   document.getElementById("booking-modal").classList.add("active");
   document.querySelector(".booking-top-title").textContent = rescheduleContext ? "Перенос записи" : "Онлайн запись";
@@ -118,6 +121,10 @@ function closeModal() {
   bookingData = {};
   availableDays = [];
   stepHistory.length = 0;
+  bookingVerificationId = null;
+  bookingVerificationPayload = null;
+  bookingSuccessContext = null;
+  bookingTurnstileToken = null;
 }
 
 async function startRescheduleFlow(context) {
@@ -488,6 +495,12 @@ async function submitReschedule() {
 let clientFormMode = "check-phone"; // "check-phone" | "new-client" | "existing-client"
 let existingClient = null;
 let clientPhone = null;
+let bookingTurnstileToken = null;
+let bookingTurnstileWidgetId = null;
+let bookingTurnstileLoadPromise = null;
+let bookingVerificationId = null;
+let bookingVerificationPayload = null;
+let bookingSuccessContext = null;
 
 // Шаг 4 — Данные клиента (переработанный)
 function showClientForm() {
@@ -497,6 +510,12 @@ function showClientForm() {
 }
 
 function renderClientForm() {
+  if (bookingTurnstileWidgetId !== null && window.turnstile) {
+    window.turnstile.remove(bookingTurnstileWidgetId);
+  }
+  bookingTurnstileWidgetId = null;
+  bookingTurnstileToken = null;
+
   const dt = new Date(bookingData.datetime_start);
   const dateStr = dt.toLocaleDateString("ru-RU", {weekday:"long", day:"numeric", month:"long", timeZone: BARBERSHOP_TIME_ZONE});
   const timeStr = dt.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit", timeZone: BARBERSHOP_TIME_ZONE});
@@ -608,10 +627,80 @@ function renderClientForm() {
       </div>
       
       <div id="form-error" class="form-error" style="display:none"></div>`;
+  } else if (clientFormMode === "verification-code") {
+    formHTML += `
+      <div class="info-note">Код отправлен на номер +375${clientPhone}. Он действует 5 минут.</div>
+      <label class="booking-field-label" for="booking-verification-code">Код из SMS</label>
+      <input id="booking-verification-code" class="booking-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр">
+      <div id="form-error" class="form-error" style="display:none"></div>
+      <button class="booking-btn" type="button" onclick="confirmBookingCode()">Подтвердить и записаться</button>
+      <div class="booking-turnstile-wrap">
+        <div class="booking-turnstile-caption">Для повторной отправки пройдите проверку</div>
+        <div id="booking-turnstile"></div>
+        <button class="booking-btn secondary" type="button" onclick="resendBookingCode()">Отправить код повторно</button>
+      </div>`;
+  }
+
+  if (clientFormMode === "new-client" || clientFormMode === "existing-client") {
+    formHTML += `
+      <div class="booking-turnstile-wrap">
+        <div class="booking-turnstile-caption">Подтвердите проверку безопасности для отправки SMS-кода</div>
+        <div id="booking-turnstile"></div>
+      </div>`;
   }
 
   formHTML += `</div>`;
   document.getElementById("step-client").innerHTML = formHTML;
+  if (document.getElementById("booking-turnstile")) renderBookingTurnstile();
+}
+
+function loadBookingTurnstile() {
+  if (window.turnstile) return Promise.resolve();
+  if (bookingTurnstileLoadPromise) return bookingTurnstileLoadPromise;
+
+  bookingTurnstileLoadPromise = new Promise((resolve, reject) => {
+    let script = document.querySelector("script[data-booking-turnstile]");
+    const shouldAppend = !script;
+    if (!script) {
+      script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      script.dataset.bookingTurnstile = "true";
+    }
+    script.addEventListener("load", resolve, { once: true });
+    script.addEventListener("error", reject, { once: true });
+    if (shouldAppend) document.head.appendChild(script);
+  }).catch(error => {
+    document.querySelector("script[data-booking-turnstile]")?.remove();
+    bookingTurnstileLoadPromise = null;
+    throw error;
+  });
+  return bookingTurnstileLoadPromise;
+}
+
+async function renderBookingTurnstile() {
+  const container = document.getElementById("booking-turnstile");
+  const siteKey = window.BOOKING_TURNSTILE_SITE_KEY;
+  if (!container) return;
+  if (!siteKey || siteKey.startsWith("REPLACE_")) {
+    container.innerHTML = '<div class="form-error">Проверка безопасности не настроена. Запись временно недоступна.</div>';
+    return;
+  }
+
+  try {
+    await loadBookingTurnstile();
+    if (!document.getElementById("booking-turnstile")) return;
+    bookingTurnstileWidgetId = window.turnstile.render("#booking-turnstile", {
+      sitekey: siteKey,
+      theme: "auto",
+      callback: token => { bookingTurnstileToken = token; },
+      "expired-callback": () => { bookingTurnstileToken = null; },
+      "error-callback": () => { bookingTurnstileToken = null; },
+    });
+  } catch (error) {
+    container.innerHTML = '<div class="form-error">Не удалось загрузить проверку безопасности. Обновите страницу.</div>';
+  }
 }
 
 // Проверка номера телефона
@@ -679,39 +768,15 @@ async function submitBookingExisting() {
     return;
   }
 
-  try {
-    const appointmentData = {
-      specialistId: bookingData.specialistId,
-      serviceId: bookingData.serviceId,
-      client_name: existingClient.name,
-      client_phone: phone,
-      client_email: email,
-      datetime_start: bookingData.datetime_start,
-      gdpr_consent: true,
-    };
-
-    const bookingRes = await fetch(`${API_URL}/appointments`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(appointmentData),
-    });
-
-    const bookingData_result = await bookingRes.json();
-    
-    if (bookingData_result.error) {
-      errEl.textContent = bookingData_result.error;
-      errEl.style.display = "block";
-      return;
-    }
-
-    // Успех
-    goToStep("success");
-    showSuccessStep(existingClient.name, phone.replace("+375", ""), "", true);
-
-  } catch (err) {
-    errEl.textContent = "Ошибка сети. Попробуйте еще раз.";
-    errEl.style.display = "block";
-  }
+  return beginBookingVerification({
+    specialistId: bookingData.specialistId,
+    serviceId: bookingData.serviceId,
+    client_name: existingClient.name,
+    client_phone: phone,
+    client_email: email,
+    datetime_start: bookingData.datetime_start,
+    gdpr_consent: true,
+  }, { name: existingClient.name, password: "", isNew: false });
 }
 
 // Запись для нового клиента
@@ -744,41 +809,120 @@ async function submitBookingNew() {
     return;
   }
 
+  return beginBookingVerification({
+    specialistId: bookingData.specialistId,
+    serviceId: bookingData.serviceId,
+    client_name: name,
+    client_phone: phone,
+    client_email: email,
+    client_password: password,
+    datetime_start: bookingData.datetime_start,
+    gdpr_consent: true,
+  }, { name, password, isNew: true });
+}
+
+async function beginBookingVerification(payload, successContext) {
+  const errEl = document.getElementById("form-error");
+  if (!bookingTurnstileToken) {
+    errEl.textContent = "Пройдите проверку безопасности перед отправкой SMS-кода.";
+    errEl.style.display = "block";
+    return;
+  }
+
+  const button = clientFormMode === "verification-code"
+    ? document.querySelector("#step-client .booking-turnstile-wrap .booking-btn")
+    : document.querySelector("#step-client .form-actions .booking-btn:not(.secondary)");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Отправляем код...";
+  }
+
   try {
-    // Создаём запись (клиент будет создан автоматически)
-    const appointmentData = {
-      specialistId: bookingData.specialistId,
-      serviceId: bookingData.serviceId,
-      client_name: name,
-      client_phone: phone,
-      client_email: email,
-      client_password: password,
-      datetime_start: bookingData.datetime_start,
-      gdpr_consent: true,
-    };
-
-    const res = await fetch(`${API_URL}/appointments`, {
+    const response = await fetch(`${API_URL}/appointments/verification/send`, {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(appointmentData),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ booking: payload, turnstile_token: bookingTurnstileToken }),
     });
-
-    const data = await res.json();
-    
-    if (data.error) {
-      errEl.textContent = data.error;
+    const result = await response.json();
+    bookingTurnstileToken = null;
+    if (!response.ok || !result.verification_id) {
+      errEl.textContent = result.error || "Не удалось отправить SMS-код";
       errEl.style.display = "block";
+      if (button) {
+        button.disabled = false;
+        button.textContent = clientFormMode === "verification-code"
+          ? "Отправить код повторно"
+          : successContext.isNew ? "Создать кабинет и записаться" : "Записаться";
+      }
+      if (window.turnstile && bookingTurnstileWidgetId !== null) window.turnstile.reset(bookingTurnstileWidgetId);
       return;
     }
 
-    // Успех
-    goToStep("success");
-    showSuccessStep(name, phone.replace("+375", ""), password, false);
-
-  } catch (err) {
-    errEl.textContent = "Ошибка сети. Попробуйте еще раз.";
+    bookingVerificationId = result.verification_id;
+    bookingVerificationPayload = payload;
+    bookingSuccessContext = successContext;
+    clientFormMode = "verification-code";
+    renderClientForm();
+  } catch (error) {
+    errEl.textContent = "Ошибка сети. Не удалось запросить код подтверждения.";
     errEl.style.display = "block";
+    if (button) {
+      button.disabled = false;
+      button.textContent = clientFormMode === "verification-code"
+        ? "Отправить код повторно"
+        : successContext.isNew ? "Создать кабинет и записаться" : "Записаться";
+    }
+    if (window.turnstile && bookingTurnstileWidgetId !== null) window.turnstile.reset(bookingTurnstileWidgetId);
   }
+}
+
+async function confirmBookingCode() {
+  const code = document.getElementById("booking-verification-code")?.value.trim() || "";
+  const errEl = document.getElementById("form-error");
+  if (!/^\d{6}$/.test(code)) {
+    errEl.textContent = "Введите шестизначный код из SMS.";
+    errEl.style.display = "block";
+    return;
+  }
+
+  const button = document.querySelector("#step-client .booking-btn:not(.secondary)");
+  if (!button) return;
+  button.disabled = true;
+  button.textContent = "Проверяем код...";
+  try {
+    const verifyResponse = await fetch(`${API_URL}/appointments/verification/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verification_id: bookingVerificationId, code }),
+    });
+    const verification = await verifyResponse.json();
+    if (!verifyResponse.ok || !verification.verified) throw new Error(verification.error || "Не удалось проверить код");
+
+    button.textContent = "Создаём запись...";
+    const appointmentResponse = await fetch(`${API_URL}/appointments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verification_id: bookingVerificationId }),
+    });
+    const result = await appointmentResponse.json();
+    if (!appointmentResponse.ok || result.error) throw new Error(result.error || "Не удалось создать запись");
+
+    const context = bookingSuccessContext;
+    clientFormMode = context.isNew ? "new-client" : "existing-client";
+    bookingVerificationId = null;
+    goToStep("success");
+    showSuccessStep(context.name, clientPhone, context.password, !context.isNew);
+  } catch (error) {
+    errEl.textContent = error.message || "Не удалось подтвердить номер";
+    errEl.style.display = "block";
+    button.disabled = false;
+    button.textContent = "Подтвердить и записаться";
+  }
+}
+
+async function resendBookingCode() {
+  if (!bookingVerificationPayload || !bookingSuccessContext) return;
+  await beginBookingVerification(bookingVerificationPayload, bookingSuccessContext);
 }
 
 // Показ экрана успеха
@@ -813,11 +957,10 @@ function showSuccessStep(name, phone, password, isExisting) {
 }
 
 function openClientCabinet() {
-  // Сохраняем токен авторизации если он есть из формы
-  const phone = document.getElementById("client-phone")?.value;
-  const password = document.getElementById("client-password")?.value;
+  const phone = clientPhone || document.getElementById("client-phone")?.value;
+  const password = bookingSuccessContext?.password || document.getElementById("client-password")?.value;
   
-  if (phone && password && clientFormMode === "new-client") {
+  if (phone && password && bookingSuccessContext?.isNew) {
     // Для новых клиентов сразу авторизуемся в кабинете
     const normalizedPhone = "+375" + phone.trim();
     
