@@ -857,7 +857,7 @@ async function loadClients() {
             ${client.email ? `<div class="client-email-status">${client.email_verified ? "Email подтверждён" : "Email не подтверждён"}</div>` : ""}
             ${client.is_blacklisted ? `<div class="client-ban-status">В чёрном списке</div>` : ""}
           </div>
-          ${client.is_blacklisted ? "" : `<button class="a-btn small danger client-ban-button" onclick="banClient(${Number(client.id)})">В бан</button>`}
+          ${client.is_blacklisted ? "" : `<button class="a-btn small danger client-ban-button" type="button" title="Добавить клиента в чёрный список" aria-label="Заблокировать клиента" onclick="banClient(${Number(client.id)})">Блок</button>`}
         </div>`;
     }).join("");
   } catch (err) {
